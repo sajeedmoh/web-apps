@@ -310,6 +310,7 @@
 
     .field input[type="text"],
     .field input[type="date"],
+    .field input[type="datetime-local"],
     .field input[type="number"] {
       width: 100%;
       padding: 10px 12px;
@@ -448,7 +449,7 @@
       border-top: none;
       padding: 13px 16px;
       display: grid;
-      grid-template-columns: 90px 1fr 70px 70px 65px auto;
+      grid-template-columns: 132px 1fr 70px 70px 65px auto;
       align-items: center;
       gap: 12px;
       transition: background 0.15s;
@@ -462,6 +463,8 @@
       color: var(--muted);
       font-variant-numeric: tabular-nums;
       white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
     .entry-comment {
@@ -561,7 +564,7 @@
 
     .entry-col-headers {
       display: grid;
-      grid-template-columns: 90px 1fr 70px 70px 65px auto;
+      grid-template-columns: 132px 1fr 70px 70px 65px auto;
       gap: 12px;
       padding: 6px 16px 8px;
       font-size: 0.65rem;
@@ -580,7 +583,7 @@
       .form-grid { grid-template-columns: 1fr; }
       .form-grid .span2 { grid-column: span 1; }
       .entries-section { overflow-x: auto; -webkit-overflow-scrolling: touch; }
-      .entry-row, .entry-col-headers { min-width: 540px; }
+      .entry-row, .entry-col-headers { min-width: 582px; }
       .cycle-bar { flex-direction: column; align-items: flex-start; }
       .cycle-bar-right { text-align: left; }
       .page-title { font-size: 1.4rem; }
@@ -653,8 +656,8 @@
     <div class="form-grid">
 
       <div class="field">
-        <label>Date</label>
-        <input type="date" id="entryDate" />
+        <label>Date &amp; Time</label>
+        <input type="datetime-local" id="entryDate" />
       </div>
 
       <div class="field">
@@ -945,7 +948,7 @@
     document.getElementById('entriesSection').style.opacity = on ? '0.5' : '1';
   }
 
-  document.getElementById('entryDate').value = new Date().toISOString().slice(0, 10);
+  document.getElementById('entryDate').value = nowLocalInput();
 
   /* ── Usage preview ────────────────────────────────────────────── */
   function previewUsage() {
@@ -999,7 +1002,7 @@
       await fetchAll();
       document.getElementById('meterReading').value  = '';
       document.getElementById('entryComment').value  = '';
-      document.getElementById('entryDate').value     = new Date().toISOString().slice(0, 10);
+      document.getElementById('entryDate').value     = nowLocalInput();
       document.getElementById('typeRegular').checked = true;
       document.getElementById('usagePreview').innerHTML = '';
       renderAll();
@@ -1035,10 +1038,37 @@
       .replace(/'/g, '&#39;');
   }
 
-  /* ── Format date ──────────────────────────────────────────────── */
+  /* ── Format date ───────────────────────────────────────────────
+     Month is taken from a fixed table rather than toLocaleDateString
+     so the column keeps a predictable width ("Sep", never "Sept").  */
+  const MONTHS_SHORT = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+
   function fmtDate(iso) {
-    const d = new Date(iso + 'T00:00:00');
-    return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: '2-digit' });
+    const d = parseEntryDate(iso);
+    return d.getDate() + ' ' + MONTHS_SHORT[d.getMonth()] + ' ' + String(d.getFullYear()).slice(-2);
+  }
+
+  /* ── Format time as "5:18 pm" ─────────────────────────────────── */
+  function fmtTime(d) {
+    let h = d.getHours();
+    const suffix = h >= 12 ? 'pm' : 'am';
+    h = h % 12 || 12;
+    return h + ':' + String(d.getMinutes()).padStart(2, '0') + ' ' + suffix;
+  }
+
+  /* ── Format date + time (time shown only if the entry has one) ── */
+  function fmtDateTime(iso) {
+    const datePart = fmtDate(iso);
+    if (iso.length <= 10) return datePart;
+    return datePart + ', ' + fmtTime(parseEntryDate(iso));
+  }
+
+  /* ── Current local time as a datetime-local input value ───────── */
+  function nowLocalInput() {
+    const d = new Date();
+    const pad = function(n) { return String(n).padStart(2, '0'); };
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate())
+         + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes());
   }
 
   /* ── Render all ───────────────────────────────────────────────── */
@@ -1049,9 +1079,25 @@
     previewUsage();
   }
 
-  /* ── Days between two ISO date strings ───────────────────────── */
-  function daysBetween(iso1, iso2) {
-    return Math.round((new Date(iso2 + 'T00:00:00') - new Date(iso1 + 'T00:00:00')) / 86400000);
+  /* ── Date parsing ─────────────────────────────────────────────
+     Entries may be date-only ("2026-09-15", from before timestamps
+     were captured) or date+time ("2026-09-15T14:30"). Date-only
+     values are treated as midnight local time.                    */
+  function parseEntryDate(iso) {
+    return new Date(iso.length <= 10 ? iso + 'T00:00:00' : iso);
+  }
+
+  /* ── Hours between two entry date strings ────────────────────── */
+  function hoursBetween(iso1, iso2) {
+    return (parseEntryDate(iso2) - parseEntryDate(iso1)) / 3600000;
+  }
+
+  /* ── Avg daily usage from an exact hour span ──────────────────
+     Divides by the real elapsed hours and rescales to a 24h day,
+     so partial days and same-day readings are measured accurately
+     instead of rounding to whole days.                            */
+  function avgPerDay(usage, hours) {
+    return hours > 0 ? (usage / hours * 24).toFixed(1) : null;
   }
 
   /* ── Per-entry avg daily usage map ───────────────────────────── */
@@ -1060,8 +1106,7 @@
     for (let i = 0; i < entries.length; i++) {
       const e = entries[i];
       if (i === 0 || e.usage <= 0) { map[e.id] = null; continue; }
-      const days = daysBetween(entries[i - 1].date, e.date);
-      map[e.id]  = days > 0 ? (e.usage / days).toFixed(1) : null;
+      map[e.id] = avgPerDay(e.usage, hoursBetween(entries[i - 1].date, e.date));
     }
     return map;
   }
@@ -1090,12 +1135,12 @@
       : 'New cycle started';
 
     // Avg daily usage for the CURRENT cycle only: usage accrued since the last
-    // bill, divided by the days since that bill (or since the first reading if
+    // bill, divided by the hours since that bill (or since the first reading if
     // no bill has been logged yet). The average resets whenever a bill is added.
     const cycleStartDate = cycleStartIdx > 0 ? entries[cycleStartIdx - 1].date : entries[0].date;
-    const cycleDays      = daysBetween(cycleStartDate, last.date);
+    const cycleHours     = hoursBetween(cycleStartDate, last.date);
     document.getElementById('tillDateAvgVal').textContent =
-      cycleDays > 0 ? (cycleUsage / cycleDays).toFixed(1) : '—';
+      avgPerDay(cycleUsage, cycleHours) || '—';
   }
 
   /* ── Render entries list ──────────────────────────────────────── */
@@ -1129,8 +1174,8 @@
       const total    = cycle.reduce(function(sum, e) { return sum + (e.usage > 0 ? e.usage : 0); }, 0);
       const from     = fmtDate(c.start);
       const to       = fmtDate(cycle[cycle.length - 1].date);
-      const days     = daysBetween(c.start, cycle[cycle.length - 1].date);
-      const cycleAvg = days > 0 ? (total / days).toFixed(1) : null;
+      const hours    = hoursBetween(c.start, cycle[cycle.length - 1].date);
+      const cycleAvg = avgPerDay(total, hours);
 
       html += isOpen
         ? '<div class="entry-col-headers"><span>Date</span><span>Comment</span><span>Meter</span><span>Usage</span><span>Avg/day</span><span></span></div>'
@@ -1142,7 +1187,7 @@
         const avg      = avgMap[entry.id];
         const avgTxt   = avg !== null ? '<span class="avg-val">' + avg + '</span> u/d' : '—';
         html += '<div class="entry-row">'
-          + '<span class="entry-date">' + fmtDate(entry.date) + '</span>'
+          + '<span class="entry-date">' + fmtDateTime(entry.date) + '</span>'
           + '<span class="entry-comment ' + (entry.comment ? '' : 'empty') + '">' + (entry.comment ? escapeHtml(entry.comment) : 'No comment') + '</span>'
           + '<span class="entry-meter">' + entry.meterReading + '</span>'
           + '<span class="entry-usage ' + (isBill ? 'bill-reset' : '') + '">' + usageTxt + '</span>'
