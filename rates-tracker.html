@@ -260,7 +260,7 @@
       <div class="card-icon">&#x1F4B5;</div>
       <div>
         <div class="card-title">US Dollar → Rupee</div>
-        <div class="card-desc">USD / INR live rate</div>
+        <div class="card-desc">USD / INR · Google Finance</div>
       </div>
     </div>
     <div class="rate-block">
@@ -284,7 +284,7 @@
       <div class="card-icon">&#x1F1E6;&#x1F1EA;</div>
       <div>
         <div class="card-title">UAE Dirham → Rupee</div>
-        <div class="card-desc">AED / INR live rate</div>
+        <div class="card-desc">AED / INR · Google Finance</div>
       </div>
     </div>
     <div class="rate-block">
@@ -370,6 +370,7 @@
   const API_PRIMARY  = 'https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies';
   const API_FALLBACK = 'https://latest.currency-api.pages.dev/v1/currencies';
   const METALS_API   = 'https://api.gold-api.com/price';
+  const FX_API = `${window.API_BASE}/api/rates/fx`;
   const KERALA_GOLD_API = `${window.API_BASE}/api/rates/kerala-gold`;
 
   let rates = { usd: null, aed: null, goldPerGram: null, silverPerGram: null };
@@ -435,9 +436,9 @@
     setConvertResult(el, isNaN(grams) || document.getElementById('silverInput').value === '' ? null : grams * rates.silverPerGram);
   }
 
-  function renderRates(usd, goldUSDPerOz, silverUSDPerOz, keralaGold) {
-    rates.usd = usd.inr;
-    rates.aed = usd.inr / usd.aed;
+  function renderRates(usd, goldUSDPerOz, silverUSDPerOz, keralaGold, googleFx) {
+    rates.usd = googleFx ? googleFx.usdInr : usd.inr;
+    rates.aed = googleFx ? googleFx.aedInr : usd.inr / usd.aed;
 
     setEl('usdRate', `₹${fmt(rates.usd)}`);
     document.getElementById('usdUnit').textContent = `1 USD = ₹${fmt(rates.usd)}`;
@@ -488,7 +489,11 @@
     btn.innerHTML = '&#8635; Refreshing…';
     document.getElementById('lastUpdated').textContent = 'Fetching latest rates…';
 
-    let goldUSD = null, silverUSD = null, usdData = null, keralaGold = null;
+    let goldUSD = null, silverUSD = null, usdData = null, keralaGold = null, googleFx = null;
+
+    const fxPromise = getJson(FX_API).then(d => {
+      if (d && d.usdInr > 0 && d.aedInr > 0) googleFx = d;
+    }).catch(e => console.warn('Google FX fetch failed:', e.message));
 
     const keralaPromise = getJson(KERALA_GOLD_API).then(d => {
       if (d && (d.gram22 > 0 || d.silverGram > 0)) keralaGold = d;
@@ -516,7 +521,8 @@
       }
     })();
 
-    await Promise.all([metalsPromise, currencyPromise, keralaPromise]);
+    await Promise.all([metalsPromise, currencyPromise, keralaPromise, fxPromise]);
+    if (googleFx) currencyFetched = true;
 
     if (!currencyFetched) {
       showError('Could not fetch exchange rates. Check your internet connection and try refreshing.');
@@ -526,7 +532,7 @@
       setEl('goldPavanRate',  '<span style="color:#f87171;font-size:1rem">Unavailable</span>');
       setEl('silverGramRate', '<span style="color:#f87171;font-size:1rem">Unavailable</span>');
     } else {
-      renderRates(usdData, goldUSD, silverUSD, keralaGold);
+      renderRates(usdData, goldUSD, silverUSD, keralaGold, googleFx);
     }
 
     const now = new Date();
