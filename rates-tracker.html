@@ -308,7 +308,7 @@
       <div class="card-icon">&#x1F947;</div>
       <div>
         <div class="card-title">Gold Rate · Kerala</div>
-        <div class="card-desc">22K gold — international spot rate in INR</div>
+        <div class="card-desc" id="goldDesc">22K gold — AKGSMA rate via keralagoldtoday.com</div>
       </div>
     </div>
     <div class="rate-block">
@@ -329,7 +329,7 @@
       </div>
       <div class="convert-result" id="goldResult"></div>
     </div>
-    <div class="note">* Spot price + import duty (7.6%) + 3% GST. Excludes making charges. Actual jeweller price may vary slightly.</div>
+    <div class="note" id="goldNote">* AKGSMA board rate from keralagoldtoday.com. Excludes 3% GST and making charges.</div>
   </div>
 
   <!-- Silver -->
@@ -370,6 +370,7 @@
   const API_PRIMARY  = 'https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies';
   const API_FALLBACK = 'https://latest.currency-api.pages.dev/v1/currencies';
   const METALS_API   = 'https://api.gold-api.com/price';
+  const KERALA_GOLD_API = `${window.API_BASE}/api/rates/kerala-gold`;
 
   let rates = { usd: null, aed: null, goldPerGram: null, silverPerGram: null };
 
@@ -434,7 +435,7 @@
     setConvertResult(el, isNaN(grams) || document.getElementById('silverInput').value === '' ? null : grams * rates.silverPerGram);
   }
 
-  function renderRates(usd, goldUSDPerOz, silverUSDPerOz) {
+  function renderRates(usd, goldUSDPerOz, silverUSDPerOz, keralaGold) {
     rates.usd = usd.inr;
     rates.aed = usd.inr / usd.aed;
 
@@ -444,7 +445,16 @@
     setEl('aedRate', `₹${fmt(rates.aed)}`);
     document.getElementById('aedUnit').textContent = `1 AED = ₹${fmt(rates.aed)}`;
 
-    if (goldUSDPerOz != null) {
+    if (keralaGold) {
+      rates.goldPerGram = keralaGold.gram22;
+      setEl('goldGramRate',  `₹${fmt(keralaGold.gram22)}`);
+      setEl('goldPavanRate', `₹${fmt(keralaGold.pavan22)}`);
+      document.getElementById('goldDesc').textContent = '22K gold — AKGSMA rate via keralagoldtoday.com';
+      document.getElementById('goldNote').textContent =
+        `* AKGSMA board rate from keralagoldtoday.com${keralaGold.updated ? ' (updated ' + keralaGold.updated + ')' : ''}. Excludes 3% GST and making charges.`;
+    } else if (goldUSDPerOz != null) {
+      document.getElementById('goldDesc').textContent = '22K gold — estimated from international spot rate';
+      document.getElementById('goldNote').textContent = '* Kerala rate unavailable — estimated from spot price + import duty (7.6%) + 3% GST. Excludes making charges.';
       const goldPerGram     = (goldUSDPerOz / TROY_OZ_TO_GRAM) * rates.usd * (22 / 24) * GOLD_DUTY * GOLD_GST - 348;
       const pavanRate       = goldPerGram * PAVAN_GRAMS;
       rates.goldPerGram     = goldPerGram;
@@ -471,7 +481,11 @@
     btn.innerHTML = '&#8635; Refreshing…';
     document.getElementById('lastUpdated').textContent = 'Fetching latest rates…';
 
-    let goldUSD = null, silverUSD = null, usdData = null;
+    let goldUSD = null, silverUSD = null, usdData = null, keralaGold = null;
+
+    const keralaPromise = getJson(KERALA_GOLD_API).then(d => {
+      if (d && d.gram22 > 0 && d.pavan22 > 0) keralaGold = d;
+    }).catch(e => console.warn('Kerala gold fetch failed:', e.message));
 
     const metalsPromise = Promise.all([
       getJson(`${METALS_API}/XAU`),
@@ -495,7 +509,7 @@
       }
     })();
 
-    await Promise.all([metalsPromise, currencyPromise]);
+    await Promise.all([metalsPromise, currencyPromise, keralaPromise]);
 
     if (!currencyFetched) {
       showError('Could not fetch exchange rates. Check your internet connection and try refreshing.');
@@ -505,7 +519,7 @@
       setEl('goldPavanRate',  '<span style="color:#f87171;font-size:1rem">Unavailable</span>');
       setEl('silverGramRate', '<span style="color:#f87171;font-size:1rem">Unavailable</span>');
     } else {
-      renderRates(usdData, goldUSD, silverUSD);
+      renderRates(usdData, goldUSD, silverUSD, keralaGold);
     }
 
     const now = new Date();
