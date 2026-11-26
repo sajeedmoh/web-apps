@@ -338,7 +338,7 @@
       <div class="card-icon">&#x1F948;</div>
       <div>
         <div class="card-title">Silver Rate · Kerala</div>
-        <div class="card-desc">999 fine silver — international spot rate in INR</div>
+        <div class="card-desc" id="silverDesc">Silver — AKGSMA rate via akgsma.com</div>
       </div>
     </div>
     <div class="rate-block">
@@ -354,7 +354,7 @@
       </div>
       <div class="convert-result" id="silverResult"></div>
     </div>
-    <div class="note">* Spot price + 15% import duty + 3% GST. Actual market price may vary slightly.</div>
+    <div class="note" id="silverNote">* AKGSMA board rate from akgsma.com. Excludes 3% GST.</div>
   </div>
 
 </div>
@@ -445,7 +445,7 @@
     setEl('aedRate', `₹${fmt(rates.aed)}`);
     document.getElementById('aedUnit').textContent = `1 AED = ₹${fmt(rates.aed)}`;
 
-    if (keralaGold) {
+    if (keralaGold && keralaGold.gram22 > 0) {
       rates.goldPerGram = keralaGold.gram22;
       setEl('goldGramRate',  `₹${fmt(keralaGold.gram22)}`);
       setEl('goldPavanRate', `₹${fmt(keralaGold.pavan22)}`);
@@ -465,7 +465,14 @@
       setEl('goldPavanRate', '<span style="color:#f87171;font-size:1rem">Unavailable</span>');
     }
 
-    if (silverUSDPerOz != null) {
+    if (keralaGold && keralaGold.silverGram > 0) {
+      rates.silverPerGram = keralaGold.silverGram;
+      setEl('silverGramRate', `₹${fmt(keralaGold.silverGram)}`);
+      document.getElementById('silverDesc').textContent = 'Silver — AKGSMA rate via akgsma.com';
+      document.getElementById('silverNote').textContent = '* AKGSMA board rate from akgsma.com. Excludes 3% GST.';
+    } else if (silverUSDPerOz != null) {
+      document.getElementById('silverDesc').textContent = '999 fine silver — estimated from international spot rate';
+      document.getElementById('silverNote').textContent = '* AKGSMA rate unavailable — estimated from spot price + 15% import duty + 3% GST.';
       const silverPerGram = (silverUSDPerOz / TROY_OZ_TO_GRAM) * rates.usd * SILVER_DUTY * SILVER_GST;
       rates.silverPerGram = silverPerGram;
       setEl('silverGramRate', `₹${fmt(silverPerGram)}`);
@@ -484,7 +491,7 @@
     let goldUSD = null, silverUSD = null, usdData = null, keralaGold = null;
 
     const keralaPromise = getJson(KERALA_GOLD_API).then(d => {
-      if (d && d.gram22 > 0 && d.pavan22 > 0) keralaGold = d;
+      if (d && (d.gram22 > 0 || d.silverGram > 0)) keralaGold = d;
     }).catch(e => console.warn('Kerala gold fetch failed:', e.message));
 
     const metalsPromise = Promise.all([
